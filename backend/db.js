@@ -2,13 +2,14 @@
 require('dotenv').config();
 const { Pool } = require('pg');
 
-// Configuración de la conexión usando la DATABASE_URL de Render
+const isProduction = process.env.NODE_ENV === 'production';
+
+// Configuración de la conexión
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  // Si usas el plan gratuito de Render, puede que necesites SSL
-  ssl: {
-    rejectUnauthorized: false
-  }
+  // SSL es requerido para la conexión EXTERNA (local/dev)
+  // NO es requerido para la conexión INTERNA (producción/Render)
+  ssl: isProduction ? false : { rejectUnauthorized: false }
 });
 
 // Función para hacer consultas
