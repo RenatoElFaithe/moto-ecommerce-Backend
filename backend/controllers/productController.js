@@ -2,7 +2,7 @@
 const db = require('../db');
 const productSchema = require('./productValidation');
 const { getRandomImage } = require('../utils/imageFetcher');
-const asyncHandler = require('express-async-handler'); // <--- 1. Importamos
+const asyncHandler = require('express-async-handler');
 
 // GET /api/products - Listar todos los productos
 const getAllProducts = asyncHandler(async (req, res) => {
@@ -18,20 +18,25 @@ const createProduct = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: error.details[0].message });
   }
 
-  const { name, description, price, stock } = value;
+  // 2. Desestructuramos todos los campos, incluido image_url
+  const { name, description, price, stock, image_url } = value; // <--- CAMBIO AQUÍ
 
-  // 2. Obtener imagen
-  const imageUrl = await getRandomImage();
+  // 3. Lógica para la imagen: Si el usuario dio una URL, la usamos. Si no, llamamos a Picsum.
+  let finalImageUrl = image_url;
+  if (!finalImageUrl) {
+      finalImageUrl = await getRandomImage(); // Usa Picsum si no hay URL
+  }
 
-  // 3. Insertar
+  // 4. Insertar en la Base de Datos (usando finalImageUrl)
   const insertQuery = `
     INSERT INTO products (name, description, price, stock, image_url)
     VALUES ($1, $2, $3, $4, $5)
     RETURNING *; 
   `;
-  const { rows } = await db.query(insertQuery, [name, description, price, stock, imageUrl]);
+  // Usamos finalImageUrl en la posición $5
+  const { rows } = await db.query(insertQuery, [name, description, price, stock, finalImageUrl]); // <--- CAMBIO AQUÍ
 
-  // 4. Responder
+  // 5. Responder
   res.status(201).json(rows[0]);
 });
 
@@ -50,22 +55,46 @@ const getProductById = asyncHandler(async (req, res) => {
 const updateProduct = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
-  // 1. Validar
+  // Validación
   const { error, value } = productSchema.validate(req.body);
   if (error) {
     return res.status(400).json({ error: error.details[0].message });
   }
 
-  const { name, description, price, stock } = value;
+  // Desestructuramos todos los campos, incluido image_url (si se envía en el PUT)
+  const { name, description, price, stock, image_url } = value;
 
-  // 2. Actualizar
+  // Note: En el PUT no estamos pidiendo que la imagen sea OBLIGATORIA si no se envía,
+  // por lo que si se envía, se actualiza. Si no, se queda con el valor actual.
+  
+  // 1. Construir la consulta de forma dinámica para incluir image_url
+  let updateParts = [];
+  let updateValues = [];
+  let paramIndex = 1;
+
+  if (name !== undefined) { updateParts.push(`name = $${paramIndex++}`); updateValues.push(name); }
+  if (description !== undefined) { updateParts.push(`description = $${paramIndex++}`); updateValues.push(description); }
+  if (price !== undefined) { updateParts.push(`price = $${paramIndex++}`); updateValues.push(price); }
+  if (stock !== undefined) { updateParts.push(`stock = $${paramIndex++}`); updateValues.push(stock); }
+  if (image_url !== undefined) { updateParts.push(`image_url = $${paramIndex++}`); updateValues.push(image_url); }
+  
+  // Si no se envía nada para actualizar (solo id), retornamos error 400
+  if (updateParts.length === 0) {
+      return res.status(400).json({ error: 'No se proporcionaron campos para actualizar.' });
+  }
+
+  // Añadimos el ID al final de los valores y al final del WHERE
+  updateValues.push(id);
+  
+  // 2. Ejecutamos el UPDATE
   const updateQuery = `
     UPDATE products
-    SET name = $1, description = $2, price = $3, stock = $4
-    WHERE id = $5
+    SET ${updateParts.join(', ')}
+    WHERE id = $${paramIndex}
     RETURNING *; 
   `;
-  const { rows } = await db.query(updateQuery, [name, description, price, stock, id]);
+  
+  const { rows } = await db.query(updateQuery, updateValues);
 
   // 3. Verificar y responder
   if (rows.length === 0) {
@@ -86,7 +115,7 @@ const deleteProduct = asyncHandler(async (req, res) => {
 });
 
 
-// Al final, exportas todas las funciones
+// Al final, exportas las CINCO funciones
 module.exports = {
   getAllProducts,
   createProduct,
